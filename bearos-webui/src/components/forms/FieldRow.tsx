@@ -17,6 +17,7 @@ import { FieldControl } from '@/components/forms/widgets/FieldControl';
 import { widgetTraits } from '@/components/forms/widgets/registry';
 import { fieldIds, isEnterpriseLockedIn, useFieldScope, useFormContext } from '@/components/forms/formContext';
 import { requiredMarker } from '@/components/forms/formLogic';
+import { escapeJsonPointerToken } from '@/lib/jmapPatch';
 import { resolveObject } from '@/lib/schemaResolver';
 import { cn } from '@/lib/utils';
 import type { ControlProps } from '@/components/forms/widgets/types';
@@ -76,13 +77,15 @@ export function FieldError({ id, error }: { id: string; error?: string }) {
   );
 }
 
-export function FieldRow({ field, formField, value, onChange, error, readOnly: forceReadOnly = false }: FieldRowProps) {
+export function FieldRow({ field, formField, value, onChange, error: fieldError, readOnly: forceReadOnly = false }: FieldRowProps) {
   const ctx = useFormContext();
   const scope = useFieldScope();
   if (field.enterprise && (ctx.hideEnterprise || ctx.isCommunity)) return null;
 
   const ft = field.type;
-  const ids = fieldIds(ctx.idPrefix, [...scope.path, formField.name]);
+  const path = [...scope.path, formField.name];
+  const ids = fieldIds(ctx.idPrefix, path);
+  const error = fieldError ?? ctx.fieldErrors?.[path.map(escapeJsonPointerToken).join('/')];
   const topLevel = scope.path.length === 0;
   const referencesLocked =
     ft.type === 'objectId' && ctx.isCommunity && !!resolveObject(ctx.schema, ft.objectName)?.enterprise;

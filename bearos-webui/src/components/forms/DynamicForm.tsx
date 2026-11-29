@@ -127,12 +127,12 @@ export function DynamicForm({ viewName, objectId }: DynamicFormProps) {
         readOnly={readOnly}
         recordLabel={model.recordLabel}
         baseline={state.original}
+        fieldErrors={state.fieldErrors}
         tenantId={typeof tenantValue === 'string' ? tenantValue : null}
       >
         <FormSections
           sections={model.sections}
           data={state.data}
-          errors={state.fieldErrors}
           readOnly={readOnly}
           onFieldChange={model.setField}
           variant={
@@ -160,7 +160,11 @@ export function DynamicForm({ viewName, objectId }: DynamicFormProps) {
             {t('common.cancel', 'Cancel')}
           </Button>
           {!readOnly && (
-            <Button type="button" onClick={() => void model.save()} disabled={saving || (!isCreate && !isDirty)}>
+            <Button
+              type="button"
+              onClick={() => void model.save()}
+              disabled={saving || model.checkingDirectory || (!isCreate && !isDirty)}
+            >
               {saving ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
               ) : (

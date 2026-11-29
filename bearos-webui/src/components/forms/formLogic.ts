@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SEL
  */
 
-import { calculateJmapPatch } from '@/lib/jmapPatch';
+import { calculateJmapPatch, escapeJsonPointerToken } from '@/lib/jmapPatch';
 import { deepMerge, resolveForm, resolveObject, type ResolvedView } from '@/lib/schemaResolver';
 import { SECRET_MASK } from '@/lib/jmapUtils';
 import { embeddedEntries, isRecord, resolveEmbedded } from '@/lib/embeddedSchema';
 import { isMissingValue, isRequiredField, isUnchangedSecret } from '@/lib/fieldRules';
+import { widgetKey } from '@/components/forms/widgets/registry';
 import type { BlobUpload } from '@/services/jmap/client';
 import type { JmapSetError, ValidationError } from '@/types/jmap';
 import type { Field, FieldType, Fields, Form, FormField, Schema } from '@/types/schema';
@@ -58,28 +59,9 @@ export function isRequiredEligible(type: FieldType): boolean {
   }
 }
 
-function isNullable(type: FieldType): boolean {
-  return 'nullable' in type && !!type.nullable;
-}
-
 export function requiredMarker(field: Field, readOnly: boolean): 'required' | 'optional' | null {
   if (readOnly || field.update === 'serverSet' || !isRequiredEligible(field.type)) return null;
-  return isNullable(field.type) ? 'optional' : 'required';
-}
-
-function hasMissingNested(schema: Schema, objectName: string, value: unknown, skipEnterprise: boolean): boolean {
-  if (!isRecord(value)) return false;
-  const resolved = resolveEmbedded(schema, objectName, value);
-  if (!resolved) return false;
-  for (const { formField, field } of embeddedEntries(resolved)) {
-    if (field.update === 'serverSet') continue;
-    if (skipEnterprise && field.enterprise) continue;
-    const nested = value[formField.name];
-    if (isRequiredField(field) && isMissingValue(nested)) return true;
-    if (field.type.type === 'object' && hasMissingNested(schema, field.type.objectName, nested, skipEnterprise))
-      return true;
-  }
-  return false;
+  return isRequiredField(field) ? 'required' : 'optional';
 }
 
 export function validateRequired(
@@ -92,19 +74,44 @@ export function validateRequired(
   skipEnterprise = false,
 ): FieldErrors {
   const errors: FieldErrors = {};
+
+  const check = (field: Field, value: unknown, path: string, top: string) => {
+    if (field.update === 'serverSet' || (skipEnterprise && field.enterprise)) return;
+    if (mode === 'edit' && path === top && field.update === 'immutable') return;
+    const type = field.type;
+    if (skipEnterprise && type.type === 'objectId' && schema && resolveObject(schema, type.objectName)?.enterprise)
+      return;
+
+    const blank = mode === 'create' && typeof value === 'string' && !value.trim();
+    if (isRequiredField(field) && (isMissingValue(value) || blank)) {
+      errors[mode === 'create' ? path : top] = message;
+    }
+    if (!schema) return;
+
+    const checkObject = (objectName: string, object: unknown, objectPath: string) => {
+      const resolved = resolveEmbedded(schema, objectName, object);
+      if (!resolved) return;
+      const data = isRecord(object) ? object : {};
+      for (const { formField, field } of embeddedEntries(resolved)) {
+        check(field, data[formField.name], `${objectPath}/${escapeJsonPointerToken(formField.name)}`, top);
+      }
+    };
+
+    if (type.type === 'object' && (mode === 'create' ? widgetKey(type) === 'object' : isRecord(value))) {
+      checkObject(type.objectName, value, path);
+    } else if (mode === 'create' && isRecord(value)) {
+      const itemType = type.type === 'objectList' ? type : type.type === 'map' ? type.valueClass : null;
+      if (itemType?.type === 'objectList' || itemType?.type === 'object') {
+        for (const [key, item] of Object.entries(value)) {
+          checkObject(itemType.objectName, item, `${path}/${escapeJsonPointerToken(key)}`);
+        }
+      }
+    }
+  };
+
   for (const [name, field] of Object.entries(fields.properties)) {
     if (visible && !visible.has(name)) continue;
-    if (skipEnterprise && field.enterprise) continue;
-    if (isRequiredField(field, mode) && isMissingValue(data[name])) errors[name] = message;
-    else if (
-      schema &&
-      field.type.type === 'object' &&
-      field.update !== 'serverSet' &&
-      !(mode === 'edit' && field.update === 'immutable') &&
-      hasMissingNested(schema, field.type.objectName, data[name], skipEnterprise)
-    ) {
-      errors[name] = message;
-    }
+    check(field, data[name], name, name);
   }
   return errors;
 }
@@ -229,16 +236,6 @@ export function combineForms(parent: Form | null, variant: Form | null): Form | 
     subtitle: parent?.subtitle ?? variant?.subtitle,
     sections,
   };
-}
-
-export function formFieldNames(...forms: (Form | null | undefined)[]): Set<string> {
-  const names = new Set<string>();
-  for (const form of forms) {
-    for (const section of form?.sections ?? []) {
-      for (const ff of section.fields) names.add(ff.name);
-    }
-  }
-  return names;
 }
 
 export function formFieldLabels(...forms: (Form | null | undefined)[]): Map<string, string> {

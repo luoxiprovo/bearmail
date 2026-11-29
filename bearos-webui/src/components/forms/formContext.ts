@@ -6,6 +6,7 @@
 
 import { createContext, useContext } from 'react';
 import type { Schema } from '@/types/schema';
+import type { FieldErrors } from '@/components/forms/formLogic';
 
 export type FormMode = 'create' | 'edit';
 
@@ -18,6 +19,7 @@ export interface FormContextValue {
   idPrefix: string;
   recordLabel: string;
   baseline: unknown;
+  fieldErrors?: FieldErrors;
   tenantId: string | null;
 }
 

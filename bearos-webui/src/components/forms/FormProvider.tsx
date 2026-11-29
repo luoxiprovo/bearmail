@@ -15,6 +15,7 @@ import {
   type FormMode,
 } from '@/components/forms/formContext';
 import type { Schema } from '@/types/schema';
+import type { FieldErrors } from '@/components/forms/formLogic';
 
 interface FormProviderProps {
   schema: Schema;
@@ -23,6 +24,7 @@ interface FormProviderProps {
   hideEnterprise?: boolean;
   recordLabel?: string;
   baseline?: unknown;
+  fieldErrors?: FieldErrors;
   tenantId?: string | null;
   children: ReactNode;
 }
@@ -34,6 +36,7 @@ export function FormProvider({
   hideEnterprise = false,
   recordLabel = '',
   baseline = null,
+  fieldErrors,
   tenantId = null,
   children,
 }: FormProviderProps) {
@@ -48,6 +51,7 @@ export function FormProvider({
     idPrefix,
     recordLabel,
     baseline,
+    fieldErrors,
     tenantId,
   };
   const scope: FieldScope = { path: [], readOnly };

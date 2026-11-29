@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FieldRow } from '@/components/forms/FieldRow';
 import { VariantSelect } from '@/components/forms/VariantSelect';
 import type { EmbeddedVariant } from '@/lib/embeddedSchema';
-import type { FieldErrors, FieldValues, RenderableSection } from '@/components/forms/formLogic';
+import type { FieldValues, RenderableSection } from '@/components/forms/formLogic';
 import { useIsCommunity } from '@/hooks/usePermissions';
 
 interface VariantControl {
@@ -21,13 +21,12 @@ interface VariantControl {
 interface FormSectionsProps {
   sections: RenderableSection[];
   data: FieldValues;
-  errors: FieldErrors;
   readOnly: boolean;
   onFieldChange: (name: string, value: unknown) => void;
   variant?: VariantControl;
 }
 
-export function FormSections({ sections, data, errors, readOnly, onFieldChange, variant }: FormSectionsProps) {
+export function FormSections({ sections, data, readOnly, onFieldChange, variant }: FormSectionsProps) {
   const isCommunity = useIsCommunity();
   return (
     <>
@@ -57,7 +56,6 @@ export function FormSections({ sections, data, errors, readOnly, onFieldChange, 
                   formField={formField}
                   value={data[formField.name]}
                   onChange={(v) => onFieldChange(formField.name, v)}
-                  error={errors[formField.name]}
                 />
               );
             })}

@@ -5,6 +5,7 @@
  */
 
 import { changedKeys, valuesEqual, type FieldErrors, type FieldValues } from '@/components/forms/formLogic';
+import { calculateJmapPatch } from '@/lib/jmapPatch';
 
 export interface CreatedResult {
   id: string;
@@ -61,9 +62,16 @@ export function formReducer(state: FormState, action: FormAction): FormState {
         dirty = next;
       }
       let fieldErrors = state.fieldErrors;
-      if (action.name in fieldErrors) {
+      const relatedErrors = Object.keys(fieldErrors).filter((key) => key.startsWith(`${action.name}/`));
+      if (action.name in fieldErrors || relatedErrors.length > 0) {
+        const changes = Object.keys(
+          calculateJmapPatch({ [action.name]: state.data[action.name] }, { [action.name]: action.value }),
+        );
         fieldErrors = { ...fieldErrors };
         delete fieldErrors[action.name];
+        for (const key of relatedErrors) {
+          if (changes.some((path) => key === path || key.startsWith(`${path}/`))) delete fieldErrors[key];
+        }
       }
       return { ...state, data, dirty, fieldErrors };
     }

@@ -8,6 +8,7 @@ import { useEffect, useReducer } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useSchemaStore } from '@/stores/schemaStore';
+import { useAccountStore } from '@/stores/accountStore';
 import { useIsCommunity, usePermissionCheckers } from '@/hooks/usePermissions';
 import { useResolvedView } from '@/hooks/useResolvedView';
 import { toast } from '@/hooks/use-toast';
@@ -34,7 +35,6 @@ import {
   collectFetchProperties,
   combineForms,
   filterAccessibleFields,
-  formFieldNames,
   isOtpAuthValid,
   mapSetError,
   validateRequired,
@@ -43,12 +43,14 @@ import {
 } from '@/components/forms/formLogic';
 import { formReducer, initialFormState, isFormDirty, type FormState } from '@/components/forms/formReducer';
 import { useUnsavedChangesGuard } from '@/components/forms/useUnsavedChangesGuard';
+import { userAccountCreateForm } from '@/components/forms/userAccountCreate';
 import type { FormMode } from '@/components/forms/formContext';
 import type { JmapSetError } from '@/types/jmap';
 import type { Fields, Form, Schema } from '@/types/schema';
 
 const CREATE_ID = 'new-0';
 const NOISY_CREATED_KEYS = new Set(['id', 'blobId']);
+const DIRECTORY_PROPERTIES = ['directoryId'];
 
 function createDefaults(schema: Schema, view: ResolvedView, variant: string | undefined): FieldValues {
   const data = buildCreateDefaults(schema, view.object, view.resolvedSchema, variant, view.list?.filtersStatic);
@@ -82,6 +84,7 @@ export function useDynamicForm(viewName: string, objectId: string | null) {
   const viewToSection = useSchemaStore((s) => s.viewToSection);
   const { canGet } = usePermissionCheckers();
   const isCommunity = useIsCommunity();
+  const isEnterpriseServer = useAccountStore((s) => s.edition === 'enterprise');
   const resolved = useResolvedView(viewName);
   const mode: FormMode = objectId === null ? 'create' : 'edit';
   const isSingleton = resolved?.object.objectType.type === 'singleton';
@@ -141,7 +144,22 @@ export function useDynamicForm(viewName: string, objectId: string | null) {
     }
   }
   const form = sch?.type === 'multiple' ? combineForms(parentForm, variantForm) : variantForm;
-  const sections = buildSections(form, fields, mode);
+  const creatingUser = mode === 'create' && objectName === 'x:Account' && state.variant === 'User';
+  const authentication = useJmapObject('x:Authentication', 'singleton', DIRECTORY_PROPERTIES, {
+    enabled: creatingUser && canGet('sysAuthentication'),
+  });
+  const domain = useJmapObject(
+    'x:Domain',
+    typeof state.data.domainId === 'string' ? state.data.domainId : null,
+    DIRECTORY_PROPERTIES,
+    { enabled: creatingUser && isEnterpriseServer && canGet('sysDomain') },
+  );
+  const checkingDirectory = authentication.isLoading || domain.isLoading;
+  const externalDirectory = !!(authentication.data?.directoryId || domain.data?.directoryId);
+  const accountCreate =
+    creatingUser && schema && fields && form ? userAccountCreateForm(schema, fields, form, externalDirectory) : null;
+  const formFields = accountCreate?.fields ?? fields;
+  const sections = buildSections(accountCreate?.form ?? form, formFields, mode);
 
   const loading = mode === 'edit' && objectQuery.fetchStatus !== 'idle' && !objectQuery.isFetchedAfterMount;
   const loadError =
@@ -166,7 +184,7 @@ export function useDynamicForm(viewName: string, objectId: string | null) {
   };
 
   const applySetError = (error: JmapSetError) => {
-    const { general, fieldErrors } = mapSetError(error, new Set(Object.keys(fields?.properties ?? {})), {
+    const { general, fieldErrors } = mapSetError(error, new Set(Object.keys(formFields?.properties ?? {})), {
       general: friendlySetError(error),
       invalidValue: t('form.invalidValue', 'Invalid value.'),
       validation: validationErrorMessage,
@@ -197,15 +215,15 @@ export function useDynamicForm(viewName: string, objectId: string | null) {
   };
 
   const save = async () => {
-    if (!resolved || saving) return;
-    if (fields) {
-      const visible = formFieldNames(parentForm, variantForm);
+    if (!resolved || saving || checkingDirectory) return;
+    if (formFields) {
+      const visible = new Set(sections.flatMap((section) => section.fields.map(({ formField }) => formField.name)));
       const errors = validateRequired(
         state.data,
-        fields,
+        formFields,
         mode,
         t('form.required', 'This field is required.'),
-        visible.size > 0 ? visible : undefined,
+        visible,
         schema ?? undefined,
         isCommunity,
       );
@@ -230,7 +248,7 @@ export function useDynamicForm(viewName: string, objectId: string | null) {
     try {
       if (mode === 'create') {
         const { blobs, payload } = collectBlobUploads(
-          buildCreatePayload(state.data, fields, {
+          buildCreatePayload(accountCreate?.toPayloadData(state.data) ?? state.data, fields, {
             filtersStatic: resolved.list?.filtersStatic,
             variant: resolved.resolvedSchema.type === 'multiple' ? state.variant : undefined,
           }),
@@ -318,6 +336,7 @@ export function useDynamicForm(viewName: string, objectId: string | null) {
     state,
     isDirty,
     saving,
+    checkingDirectory,
     loading,
     loadError,
     loadFailed,
